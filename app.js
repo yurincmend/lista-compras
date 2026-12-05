@@ -1,6 +1,6 @@
 /* Lista de Compras — app.js
    Dados ficam no próprio aparelho (localStorage). Nada é enviado a servidor,
-   exceto o número do código de barras consultado no Open Food Facts e no seu Worker do Cosmos. */
+   exceto o número do código de barras consultado nas bases abertas (Open Food Facts e irmãs). */
 'use strict';
 {
 const CATS=[
@@ -41,22 +41,65 @@ function parse(text){
 }
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
-const K={items:'lc-items',freq:'lc-freq',cat:'lc-catalog',cosmos:'lc-cosmos-url'};
+const K={items:'lc-items',freq:'lc-freq',cat:'lc-catalog',mk:'lc-markets',mlast:'lc-market-last',hist:'lc-hist'};
 function lsGet(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}}
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){toast('Sem espaço para salvar')}}
 function clean(v){
   let qty=v.qty,unit=v.unit;
   if(typeof qty!=='number'){const p=parseQty(qty);qty=p?p.qty:1;unit=unit||(p?p.unit:'un')}
-  return {name:String(v.name||'').slice(0,120),qty:qty>0?qty:1,unit:UNIT_KEYS.includes(unit)?unit:'un',price:num(v.price),cat:CAT_NAMES.includes(v.cat)?v.cat:'Outros',done:!!v.done,at:+v.at||Date.now(),code:String(v.code||'').replace(/\D/g,'')};
+  return {name:String(v.name||'').slice(0,120),qty:qty>0?qty:1,unit:UNIT_KEYS.includes(unit)?unit:'un',price:num(v.price),cat:CAT_NAMES.includes(v.cat)?v.cat:'Outros',done:!!v.done,at:+v.at||Date.now(),code:String(v.code||'').replace(/\D/g,''),mkt:String(v.mkt||''),r:Math.max(0,Math.floor(+v.r||0))};
 }
 
 let items={};for(const [k,v] of Object.entries(lsGet(K.items,{})))items[k]=clean(v);
 let freq=lsGet(K.freq,{});     // norm(nome) -> {name,cat,unit,price,n}
 let catalog=lsGet(K.cat,{});   // código -> {name,unit,price,cat}
+function cleanMarkets(o){const r={};for(const [k,m] of Object.entries(o&&typeof o==='object'?o:{}))if(m&&m.name)r[k]={name:String(m.name).slice(0,80),addr:String(m.addr||'').slice(0,160),lat:m.lat!=null&&isFinite(m.lat)?+m.lat:null,lon:m.lon!=null&&isFinite(m.lon)?+m.lon:null};return r}
+function cleanHist(o){const r={};for(const [k,l] of Object.entries(o&&typeof o==='object'?o:{}))if(Array.isArray(l)){const a=l.filter(e=>e&&num(e.p)>0).map(e=>({p:num(e.p),q:num(e.q)||1,u:String(e.u||'un'),m:String(e.m||''),mn:String(e.mn||'').slice(0,80),d:+e.d||0,id:String(e.id||''),r:+e.r||0}));if(a.length)r[k]=a.slice(-12)}return r}
+let markets=cleanMarkets(lsGet(K.mk,{}));   // id -> {name,addr,lat,lon}
+let hist=cleanHist(lsGet(K.hist,{}));       // 'c:código' ou 'n:nome' -> [{p,q,u,m,mn,d,id,r}] (compras feitas)
 let undoFn=null,toastT=0;
-const save=()=>{lsSet(K.items,items);lsSet(K.freq,freq);lsSet(K.cat,catalog)};
+const save=()=>{lsSet(K.items,items);lsSet(K.freq,freq);lsSet(K.cat,catalog);lsSet(K.mk,markets);lsSet(K.hist,hist)};
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const unitName=u=>(UNITS.find(x=>x[0]===u)||UNITS[0])[1];
+
+/* ---------------- supermercados ---------------- */
+const mktName=id=>(markets[id]&&markets[id].name)||'';
+const getLast=()=>{const id=lsGet(K.mlast,'');return markets[id]?id:''};
+const setLast=id=>{lsSet(K.mlast,markets[id]?id:'');fillMkSelects()};
+function mkOptions(withAdd){
+  const l=Object.entries(markets).sort((a,b)=>a[1].name.localeCompare(b[1].name,'pt'));
+  return '<option value="">Nenhum mercado</option>'+l.map(([id,m])=>`<option value="${esc(id)}">${esc(m.name)}</option>`).join('')+(withAdd?'<option value="__add">＋ Adicionar mercado…</option>':'');
+}
+function fillMkSelects(){
+  $('mk').innerHTML=mkOptions(true);$('mk').value=getLast();
+  const cur=$('em').value;$('em').innerHTML=mkOptions(false);$('em').value=markets[cur]?cur:'';
+}
+
+/* ---------------- histórico de compras (para comparar preços) ---------------- */
+// Cada item marcado no carrinho com preço vira uma "compra". r = número da ida ao mercado daquele item.
+const hKeys=v=>{const k=['n:'+norm(v.name)];if(v.code)k.unshift('c:'+v.code);return k};
+function dropHist(id,r){for(const k of Object.keys(hist)){hist[k]=hist[k].filter(e=>!(e.id===id&&e.r===r));if(!hist[k].length)delete hist[k]}}
+function syncHist(id,v){
+  dropHist(id,v.r);
+  if(!v.done||!(v.price>0))return;
+  const e={p:v.price,q:v.qty,u:v.unit,m:v.mkt,mn:mktName(v.mkt),d:Date.now(),id,r:v.r};
+  for(const k of hKeys(v)){(hist[k]??=[]).push(e);if(hist[k].length>12)hist[k]=hist[k].slice(-12)}
+}
+function prevOf(id,v){
+  let best=null;
+  for(const k of hKeys(v))for(const e of hist[k]||[]){if(e.id===id&&e.r===v.r)continue;if(!best||e.d>best.d)best=e}
+  return best;
+}
+const sgn=v=>(v>0.004?'+':v<-0.004?'−':'')+brl.format(Math.abs(v));
+const cls=v=>v>0.004?'up':v<-0.004?'down':'eq';
+const pctTxt=(a,b)=>b?' ('+(a>=b?'+':'−')+Math.abs(Math.round((a-b)/b*100))+'%)':'';
+const fmtD=d=>new Date(d).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+function cmpBadge(x,prev){
+  if(!prev||!x.price||prev.u!==x.unit)return '';
+  const d=x.price-prev.p,pct=prev.p?Math.round(d/prev.p*100):0;
+  const txt=Math.abs(d)<0.005?'mesmo preço':`${d>0?'▲':'▼'} ${Math.abs(pct)}%`;
+  return `<span class="cmp ${cls(d)}">${esc(txt)} · antes ${esc(brl.format(prev.p))}${prev.mn?' ('+esc(prev.mn)+')':''}</span>`;
+}
 
 /* ---------------- lista ---------------- */
 function render(){
@@ -69,20 +112,42 @@ function render(){
   $('tMiss').textContent=miss?`${miss} ${miss>1?'itens':'item'} sem preço`:(total?'todos com preço':'');
   $('tLeft').textContent=total?`faltam ${brl.format(all-cart)}`:'';
   $('foot').hidden=!total;
+  const pv={};arr.forEach(x=>pv[x.id]=prevOf(x.id,x));
+  renderSummary(arr,pv);
   if(!total){$('list').innerHTML='<p class="empty">Monte a lista em casa digitando os itens acima.<br>No mercado, toque em <b>Escanear</b> e aponte para o código de cada produto.</p>'}
   else{
     const by={};arr.forEach(x=>(by[x.cat]??=[]).push(x));
     $('list').innerHTML=CAT_NAMES.filter(c=>by[c]).map(c=>{
       const l=by[c].sort((a,b)=>(a.done-b.done)||a.name.localeCompare(b.name,'pt'));
       const left=l.filter(x=>!x.done).length,st=l.reduce((s,x)=>s+sub(x),0);
-      return `<section class="sec"><h2><span>${esc(c)}${st?' · '+esc(brl.format(st)):''}</span><span>${left?left+' faltando':'completo'}</span></h2><ul>${l.map(x=>`<li class="it${x.done?' done':''}"><button class="tick" data-t="${esc(x.id)}" aria-pressed="${x.done}" aria-label="Marcar ${esc(x.name)}"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button><button class="tx" data-e="${esc(x.id)}"><span class="a"><span class="nm">${esc(x.name)}${x.code?'<i class="bc" title="Produto escaneado"></i>':''}</span><span class="dt">${esc(fmtN(x.qty)+' '+x.unit)}${x.price?' × '+esc(brl.format(x.price)):''}</span></span>${x.price?`<span class="sb">${esc(brl.format(sub(x)))}</span>`:''}</button></li>`).join('')}</ul></section>`;
+      return `<section class="sec"><h2><span>${esc(c)}${st?' · '+esc(brl.format(st)):''}</span><span>${left?left+' faltando':'completo'}</span></h2><ul>${l.map(x=>`<li class="it${x.done?' done':''}"><button class="tick" data-t="${esc(x.id)}" aria-pressed="${x.done}" aria-label="Marcar ${esc(x.name)}"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button><button class="tx" data-e="${esc(x.id)}"><span class="a"><span class="nm">${esc(x.name)}${x.code?'<i class="bc" title="Produto escaneado"></i>':''}</span><span class="dt">${esc(fmtN(x.qty)+' '+x.unit)}${x.price?' × '+esc(brl.format(x.price)):''}${mktName(x.mkt)?' · '+esc(mktName(x.mkt)):''}</span>${cmpBadge(x,pv[x.id])}</span>${x.price?`<span class="sb">${esc(brl.format(sub(x)))}</span>`:''}</button></li>`).join('')}</ul></section>`;
     }).join('');
   }
   const on=new Set(arr.map(x=>norm(x.name)));
   const top=Object.entries(freq).filter(([k])=>!on.has(k)).sort((a,b)=>b[1].n-a[1].n).slice(0,14);
   $('chips').innerHTML=top.map(([k,v])=>`<button data-c="${esc(k)}">${esc(v.name)}</button>`).join('');
 }
-function put(id,v){if(v)items[id]=v;else delete items[id];save();render()}
+function renderSummary(arr,pv){
+  let before=0,now=0,pe=0,qe=0,n=0,newV=0,newN=0;
+  for(const x of arr){
+    if(!x.price)continue;
+    const p=pv[x.id];
+    // efeito preço = diferença de preço × quantidade de agora; efeito quantidade = diferença de quantidade × preço de antes
+    if(p&&p.u===x.unit){n++;before+=p.p*p.q;now+=x.price*x.qty;pe+=(x.price-p.p)*x.qty;qe+=(x.qty-p.q)*p.p}
+    else{newN++;newV+=x.price*x.qty}
+  }
+  const el=$('sum');
+  if(!n){el.hidden=!arr.some(x=>x.price);el.innerHTML='<h2>Comparado com a última compra</h2><p class="hint">O comparativo aparece quando um item com preço for comprado pela segunda vez (marcado no carrinho).</p>';return}
+  el.hidden=false;
+  const line=(l,v)=>`<div class="sl"><span>${l}</span><b class="${cls(v)}">${esc(sgn(v))}</b></div>`;
+  el.innerHTML=`<h2>Comparado com a última compra</h2>
+<div class="sl"><span>Antes (${n} ${n>1?'itens':'item'})</span><b>${esc(brl.format(before))}</b></div>
+<div class="sl"><span>Agora (mesmos itens)</span><b>${esc(brl.format(now))}</b></div>
+${line('Por causa do preço',pe)}${line('Por causa da quantidade',qe)}
+<div class="sl tot2"><span>Diferença total</span><b class="${cls(now-before)}">${esc(sgn(now-before)+pctTxt(now,before))}</b></div>
+${newN?`<p class="hint">Fora do comparativo: ${newN} ${newN>1?'itens':'item'} sem compra anterior (${esc(brl.format(newV))}).</p>`:''}`;
+}
+function put(id,v){if(v){items[id]=v;syncHist(id,v)}else delete items[id];save();render()}
 function remember(v,bump){
   const k=norm(v.name),o=freq[k]||{n:0};
   freq[k]={name:v.name,cat:v.cat,unit:v.unit,price:v.price||o.price||0,n:o.n+(bump?1:0)};
@@ -92,9 +157,9 @@ function remember(v,bump){
 function add(p){
   if(!p.name)return null;
   const ex=Object.entries(items).find(([,v])=>norm(v.name)===norm(p.name));
-  if(ex){const [id,v]=ex;put(id,{...v,done:false,qty:p.qty||v.qty});toast(`${v.name} já estava na lista`);return id}
+  if(ex){const [id,v]=ex;put(id,{...v,done:false,r:v.done?v.r+1:v.r,qty:p.qty||v.qty,mkt:v.mkt||getLast()});toast(`${v.name} já estava na lista`);return id}
   const f=freq[norm(p.name)]||{};
-  const v=clean({name:p.name,qty:p.qty||1,unit:p.unit||f.unit||'un',price:p.price||f.price||0,cat:p.cat||f.cat||guessCat(p.name),done:false});
+  const v=clean({name:p.name,qty:p.qty||1,unit:p.unit||f.unit||'un',price:p.price||f.price||0,cat:p.cat||f.cat||guessCat(p.name),done:false,mkt:getLast()});
   const id=newId();put(id,v);remember(v,true);return id;
 }
 function toast(msg,fn){
@@ -115,7 +180,8 @@ $('clearDone').onclick=()=>{
 };
 $('uncheck').onclick=()=>{
   const ch=Object.entries(items).filter(([,v])=>v.done);if(!ch.length)return;
-  ch.forEach(([id,v])=>items[id]={...v,done:false});save();render();
+  // nova ida ao mercado: a compra anterior fica guardada no histórico para comparar
+  ch.forEach(([id,v])=>items[id]={...v,done:false,r:v.r+1});save();render();
   toast('Todos desmarcados',()=>{ch.forEach(([id,v])=>items[id]=v);save();render()});
 };
 $('copy').onclick=async()=>{
@@ -132,7 +198,13 @@ let ctx=null; // {id?, base, code, markDone}
 function syncCalc(){
   const q=num($('eq').value),p=num($('ep').value);
   $('epl').textContent=`Preço por ${unitName($('eu').value)} (R$)`;
-  $('calc').innerHTML=p?`Subtotal: <b>${esc(brl.format(p*(q||0)))}</b>`:'Sem preço: o item não entra no total.';
+  let h=p?`Subtotal: <b>${esc(brl.format(p*(q||0)))}</b>`:'Sem preço: o item não entra no total.';
+  const pr=ctx&&ctx.prev;
+  if(pr){
+    h+=`<span class="prev">Última compra: ${esc(brl.format(pr.p))} por ${esc(unitName(pr.u))} · ${esc(fmtN(pr.q)+' '+pr.u)}${pr.mn?' · '+esc(pr.mn):''} · ${esc(fmtD(pr.d))}</span>`;
+    if(p&&pr.u===$('eu').value){const d=p-pr.p;h+=`<span class="prev">Preço: <b class="${cls(d)}">${esc(sgn(d)+pctTxt(p,pr.p))}</b> por ${esc(unitName(pr.u))}</span>`}
+  }
+  $('calc').innerHTML=h;
 }
 ['eq','ep','eu'].forEach(id=>$(id).addEventListener('input',syncCalc));
 document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{
@@ -143,6 +215,9 @@ function openSheet(o){
   const base=o.id?items[o.id]:clean(o.base||{});
   ctx={id:o.id||null,base,code:o.code||base.code||'',markDone:!!o.markDone};
   const v={...base,...(o.over||{})};
+  ctx.prev=prevOf(ctx.id,{...v,code:ctx.code,r:base.r});
+  // item novo ou confirmação no mercado: já vem o último mercado escolhido
+  fillMkSelects();$('em').value=(o.id&&!o.markDone)?(markets[v.mkt]?v.mkt:''):(getLast()||(markets[v.mkt]?v.mkt:''));
   $('eh').textContent=o.title||'Editar item';
   $('en').value=v.name;$('eq').value=fmtN(v.qty);$('eu').value=v.unit;
   $('ep').value=v.price?(+v.price).toFixed(2).replace('.',','):'';$('ec').value=v.cat;
@@ -155,7 +230,8 @@ function closeSheet(){$('sheet').classList.remove('on');ctx=null}
 $('cancel').onclick=closeSheet;
 $('ef').addEventListener('submit',e=>{
   e.preventDefault();if(!ctx)return;
-  const nv=clean({...ctx.base,name:$('en').value.trim()||ctx.base.name,qty:num($('eq').value)||1,unit:$('eu').value,price:num($('ep').value),cat:$('ec').value,code:ctx.code,done:ctx.markDone?true:ctx.base.done});
+  const nv=clean({...ctx.base,name:$('en').value.trim()||ctx.base.name,qty:num($('eq').value)||1,unit:$('eu').value,price:num($('ep').value),cat:$('ec').value,code:ctx.code,done:ctx.markDone?true:ctx.base.done,mkt:$('em').value});
+  if(nv.mkt&&nv.mkt!==getLast())setLast(nv.mkt);
   if(ctx.id)put(ctx.id,nv);else put(newId(),nv);
   remember(nv,!ctx.id);
   if(ctx.markDone)toast(`${nv.name} no carrinho`);
@@ -168,23 +244,26 @@ async function getJSON(url,ms){
   const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||7000);
   try{const r=await fetch(url,{signal:ac.signal});if(!r.ok)return null;return await r.json()}catch(e){return null}finally{clearTimeout(t)}
 }
-async function fromCosmos(code){
-  const base=lsGet(K.cosmos,'');if(!base)return null;
-  const j=await getJSON(base.replace(/\/+$/,'')+'/?gtin='+code);
-  return j&&j.name?{name:titleCase(j.name),source:'Cosmos',cat:j.category||''}:null;
-}
-async function fromOFF(code){
-  const j=await getJSON(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_pt,brands,quantity`);
+// Bases abertas e gratuitas (mesma API, sem chave): alimentos, higiene/beleza, outros produtos e pet.
+const OPEN_BASES=[
+  ['world.openfoodfacts.org','Open Food Facts'],
+  ['world.openbeautyfacts.org','Open Beauty Facts'],
+  ['world.openproductsfacts.org','Open Products Facts'],
+  ['world.openpetfoodfacts.org','Open Pet Food Facts'],
+];
+async function fromOpen(host,label,code){
+  const j=await getJSON(`https://${host}/api/v2/product/${code}.json?fields=product_name,product_name_pt,brands,quantity`);
   const p=j&&j.status===1&&j.product;if(!p)return null;
   let n=(p.product_name_pt||p.product_name||'').trim();if(!n)return null;
   const brand=String(p.brands||'').split(',')[0].trim();
   if(brand&&!norm(n).includes(norm(brand)))n+=' '+brand;
   if(p.quantity&&!norm(n).includes(norm(p.quantity)))n+=' '+String(p.quantity).trim();
-  return {name:titleCase(n),source:'Open Food Facts'};
+  return {name:titleCase(n),source:label};
 }
 async function lookup(code){
   if(catalog[code])return {...catalog[code],source:'seu catálogo'};
-  return (await fromCosmos(code))||(await fromOFF(code));
+  for(const [h,l] of OPEN_BASES){const r=await fromOpen(h,l,code);if(r)return r}
+  return null;
 }
 function score(itemName,prod){
   const a=norm(itemName).replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>=3);
@@ -251,26 +330,108 @@ $('scClose').onclick=closeScanner;
 $('manual').addEventListener('submit',e=>{e.preventDefault();const c=$('manualCode').value;$('manualCode').value='';closeScanner();onCode(c)});
 
 /* ---------------- configurações e backup ---------------- */
-$('gear').onclick=()=>{$('cosmos').value=lsGet(K.cosmos,'');$('backup').value='';$('setSheet').classList.add('on')};
-$('sf').addEventListener('submit',e=>{e.preventDefault();lsSet(K.cosmos,$('cosmos').value.trim());$('setSheet').classList.remove('on')});
-$('testCosmos').onclick=async()=>{
-  lsSet(K.cosmos,$('cosmos').value.trim());
-  const r=await fromCosmos('7891910000197');
-  toast(r?'Cosmos OK: '+r.name:'Cosmos não respondeu. Confira o endereço e o token.');
+$('gear').onclick=()=>{
+  const n=Object.keys(markets).length;
+  $('mkCount').textContent=n?`${n} ${n>1?'salvos':'salvo'}${getLast()?' · em uso: '+mktName(getLast()):''}`:'Nenhum salvo';
+  $('backup').value='';$('setSheet').classList.add('on');
 };
+$('sf').addEventListener('submit',e=>{e.preventDefault();$('setSheet').classList.remove('on')});
+$('mkOpen').onclick=()=>{$('setSheet').classList.remove('on');openMk()};
+
+/* ---------------- tela de supermercados ---------------- */
+const TYPES={supermarket:'Supermercado',wholesale:'Atacado',convenience:'Mercadinho',greengrocer:'Hortifrúti',butcher:'Açougue'};
+const mapUrl=m=>'https://maps.apple.com/?q='+encodeURIComponent(m.name)+(m.lat!=null?'&ll='+m.lat+','+m.lon:'');
+function distKm(a,b,c,d){const r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 2*6371*Math.asin(Math.sqrt(x))}
+const fmtKm=k=>k<1?Math.round(k*100)*10+' m':k.toFixed(1).replace('.',',')+' km';
+let near=[];
+function renderMk(){
+  const l=Object.entries(markets).sort((a,b)=>a[1].name.localeCompare(b[1].name,'pt')),last=getLast();
+  $('mkList').innerHTML=l.length?l.map(([id,m])=>`<li class="${id===last?'best':''}"><button type="button" data-mu="${esc(id)}" aria-pressed="${id===last}"><span>${id===last?'<small class="on">✓ em uso</small>':''}${esc(m.name)}${m.addr?`<small class="ad">${esc(m.addr)}</small>`:''}</span></button><a class="mini" href="${esc(mapUrl(m))}" target="_blank" rel="noopener">Mapa</a><button type="button" class="mini warn" data-md="${esc(id)}" aria-label="Excluir ${esc(m.name)}">Excluir</button></li>`).join(''):'<li class="none">Nenhum mercado salvo ainda.</li>';
+  $('mkNear').innerHTML=near.map((m,i)=>{const saved=!!markets[m.id];return `<li><button type="button" data-mn="${i}"${saved?' class="best"':''}><span>${esc(m.name)}<small class="ad">${esc([m.type,m.addr].filter(Boolean).join(' · '))}</small></span><small>${saved?'salvo':esc(fmtKm(m.km))}</small></button></li>`}).join('');
+}
+function openMk(){near=[];$('mkMsg').textContent='';$('mkName').value='';renderMk();$('mkSheet').classList.add('on')}
+function saveMarket(id,m){markets[id]=m;save();setLast(id);renderMk();render();toast(`${m.name} salvo e selecionado`)}
+async function postJSON(url,body,ms){
+  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||20000);
+  try{const r=await fetch(url,{method:'POST',body,headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ac.signal});if(!r.ok)return null;return await r.json()}catch(e){return null}finally{clearTimeout(t)}
+}
+// Mercados próximos: OpenStreetMap via Overpass (gratuito, sem chave). Só a posição do momento é enviada.
+async function findNear(la,lo){
+  const q=`[out:json][timeout:20];nwr["shop"~"^(supermarket|wholesale|convenience|greengrocer|butcher)$"](around:3000,${la.toFixed(5)},${lo.toFixed(5)});out center tags 80;`;
+  const body='data='+encodeURIComponent(q);
+  const ok=j=>j&&Array.isArray(j.elements)?j:null;
+  const j=ok(await postJSON('https://overpass-api.de/api/interpreter',body,12000))||ok(await postJSON('https://overpass.private.coffee/api/interpreter',body,12000));
+  if(!j)return fromNominatim(la,lo);
+  return j.elements.map(e=>{
+    const t=e.tags||{},lat=e.lat??(e.center&&e.center.lat),lon=e.lon??(e.center&&e.center.lon);if(lat==null||lon==null)return null;
+    const addr=[[t['addr:street'],t['addr:housenumber']].filter(Boolean).join(', '),t['addr:suburb']].filter(Boolean).join(' · ');
+    return {id:'osm-'+String(e.type)[0]+e.id,name:String(t.name||t.brand||TYPES[t.shop]||'Mercado').slice(0,80),type:TYPES[t.shop]||'',addr:addr.slice(0,120),lat:+(+lat).toFixed(6),lon:+(+lon).toFixed(6),km:distKm(la,lo,+lat,+lon)};
+  }).filter(Boolean).sort((a,b)=>a.km-b.km).slice(0,25);
+}
+// Reserva quando o Overpass está fora do ar: busca de supermercados do próprio OpenStreetMap (Nominatim).
+async function fromNominatim(la,lo){
+  const d=0.03,vb=[lo-d,la+d,lo+d,la-d].map(x=>x.toFixed(5)).join(',');
+  const j=await getJSON(`https://nominatim.openstreetmap.org/search?q=supermarket&format=jsonv2&limit=40&bounded=1&addressdetails=1&viewbox=${vb}`,12000);
+  if(!Array.isArray(j))return null;
+  return j.map(x=>{
+    const lat=+x.lat,lon=+x.lon;if(!isFinite(lat)||!isFinite(lon))return null;
+    const a=x.address||{},addr=[[a.road,a.house_number].filter(Boolean).join(', '),a.suburb].filter(Boolean).join(' · ');
+    return {id:'osm-'+String(x.osm_type||'n')[0]+x.osm_id,name:String(x.name||TYPES[x.type]||'Mercado').slice(0,80),type:TYPES[x.type]||'',addr:addr.slice(0,120),lat:+lat.toFixed(6),lon:+lon.toFixed(6),km:distKm(la,lo,lat,lon)};
+  }).filter(Boolean).sort((a,b)=>a.km-b.km).slice(0,25);
+}
+$('mkNearBtn').onclick=()=>{
+  if(!navigator.geolocation){$('mkMsg').textContent='Este aparelho não informa a localização. Digite o nome abaixo.';return}
+  $('mkMsg').textContent='Pegando sua localização…';
+  navigator.geolocation.getCurrentPosition(async pos=>{
+    $('mkMsg').textContent='Procurando mercados por perto…';
+    const r=await findNear(pos.coords.latitude,pos.coords.longitude);
+    if(!r){$('mkMsg').textContent='O mapa não respondeu agora. Tente de novo ou digite o nome abaixo.';return}
+    near=r;
+    $('mkMsg').textContent=near.length?'Toque no mercado onde você está para salvar:':'Nenhum mercado encontrado no mapa a até 3 km. Digite o nome abaixo.';
+    renderMk();
+  },err=>{
+    $('mkMsg').textContent=err&&err.code===1?'Localização negada. Libere em Ajustes › Privacidade › Serviços de Localização › Sites do Safari, ou digite o nome abaixo.':'Não consegui pegar a localização. Tente de novo ou digite o nome abaixo.';
+  },{enableHighAccuracy:true,timeout:15000,maximumAge:60000});
+};
+$('mkNear').addEventListener('click',e=>{
+  const b=e.target.closest('[data-mn]');if(!b)return;const m=near[+b.dataset.mn];if(!m)return;
+  saveMarket(m.id,{name:m.name,addr:[m.type,m.addr].filter(Boolean).join(' · '),lat:m.lat,lon:m.lon});
+});
+$('mkList').addEventListener('click',e=>{
+  const u=e.target.closest('[data-mu]');if(u){setLast(u.dataset.mu);renderMk();toast(`Usando ${mktName(u.dataset.mu)}`);return}
+  const d=e.target.closest('[data-md]');if(!d)return;
+  const id=d.dataset.md,m=markets[id],wasLast=getLast()===id;if(!m)return;
+  delete markets[id];save();fillMkSelects();renderMk();render();
+  toast(`${m.name} excluído`,()=>{markets[id]=m;save();if(wasLast)setLast(id);else fillMkSelects();renderMk();render()});
+});
+$('mkAdd').onclick=()=>{
+  const n=$('mkName').value.trim().slice(0,80);if(!n){$('mkName').focus();return}
+  const ex=Object.entries(markets).find(([,m])=>norm(m.name)===norm(n));
+  if(ex){setLast(ex[0]);renderMk();toast(`Usando ${ex[1].name}`)}else saveMarket(newId(),{name:n,addr:'',lat:null,lon:null});
+  $('mkName').value='';
+};
+$('mkName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('mkAdd').click()}});
+$('mkDone').onclick=()=>$('mkSheet').classList.remove('on');
+$('mk').addEventListener('change',()=>{
+  const v=$('mk').value;
+  if(v==='__add'){$('mk').value=getLast();openMk();return}
+  setLast(v);toast(v?`Mercado: ${mktName(v)}`:'Sem mercado selecionado');
+});
+
 $('doBackup').onclick=async()=>{
-  const txt=JSON.stringify({v:1,items,freq,catalog});$('backup').value=txt;
+  const txt=JSON.stringify({v:1,items,freq,catalog,markets,hist,mlast:getLast()});$('backup').value=txt;
   try{await navigator.clipboard.writeText(txt);toast('Backup copiado')}catch(e){$('backup').select()}
 };
 $('doRestore').onclick=()=>{
   try{const j=JSON.parse($('backup').value);if(!j||j.v!==1)throw 0;
     const it={};for(const [k,v] of Object.entries(j.items||{}))it[k]=clean(v);
-    items=it;freq=j.freq||{};catalog=j.catalog||{};save();render();$('setSheet').classList.remove('on');toast('Backup restaurado');
+    items=it;freq=j.freq||{};catalog=j.catalog||{};markets=cleanMarkets(j.markets);hist=cleanHist(j.hist);save();lsSet(K.mlast,j.mlast||'');fillMkSelects();render();$('setSheet').classList.remove('on');toast('Backup restaurado');
   }catch(e){toast('Backup inválido')}
 };
 document.querySelectorAll('.sheet').forEach(s=>s.addEventListener('click',e=>{if(e.target===s){s.classList.remove('on');if(s.id==='sheet')ctx=null}}));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.querySelectorAll('.sheet.on').forEach(s=>s.classList.remove('on'));closeScanner()}});
 
+fillMkSelects();
 render();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }

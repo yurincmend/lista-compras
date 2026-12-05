@@ -17,14 +17,16 @@ Instruções para o Claude Code. Leia tudo antes de começar e siga as etapas em
 | `index.html`, `app.js` | O app (HTML/CSS/JS puros, sem build e sem dependências npm) |
 | `zxing.min.js` | Biblioteca de leitura de código de barras (@zxing/library 0.21.3, UMD). Não editar |
 | `manifest.webmanifest`, `sw.js`, `icons/` | PWA: ícone, tela cheia e cache offline |
-| `worker/cosmos-worker.js` | Cloudflare Worker opcional (etapa 5). **Não** faz parte do site |
 | `LEIA-ME.md` | Guia para o usuário. Mantenha-o coerente se mudar algo |
 
 ### Como o app funciona (para não quebrar)
 
-- Os dados ficam no `localStorage` do iPhone (chaves `lc-items`, `lc-freq`, `lc-catalog`, `lc-cosmos-url`). Não há backend.
+- Os dados ficam no `localStorage` do iPhone (chaves `lc-items`, `lc-freq`, `lc-catalog`, `lc-markets`, `lc-market-last`, `lc-hist`). Não há backend.
+- Supermercados (⚙︎ → Gerenciar supermercados): "Buscar perto de mim" usa a localização do momento e consulta o OpenStreetMap (Overpass `overpass-api.de`, reserva `overpass.private.coffee` e depois Nominatim), tudo gratuito e sem chave. O último mercado escolhido (`lc-market-last`) já vem selecionado ao adicionar itens.
+- Comparativo de preços: cada item marcado no carrinho com preço vira uma compra em `lc-hist`. O campo `r` do item conta as idas ao mercado ("Desmarcar todos" faz `r+1`). O resumo no fim da lista separa a diferença em efeito preço `(preço agora − antes) × qtd agora` e efeito quantidade `(qtd agora − antes) × preço antes`.
 - A leitura ao vivo usa a câmera (`getUserMedia`, via ZXing) e **exige HTTPS**. O GitHub Pages fornece HTTPS.
-- A busca do produto segue esta ordem: catálogo local → Worker do Cosmos (se configurado em ⚙︎) → Open Food Facts (`world.openfoodfacts.org/api/v2/product/{código}.json`, sem chave).
+- A busca do produto segue esta ordem: catálogo local → Open Food Facts → Open Beauty Facts → Open Products Facts → Open Pet Food Facts (`world.<base>.org/api/v2/product/{código}.json`, todas gratuitas e sem chave).
+- **O Cosmos (Bluesoft) foi descartado porque é pago.** Não reintroduza nenhum serviço pago de código de barras.
 - O `sw.js` guarda os arquivos para uso offline. **Sempre que publicar uma mudança no app, troque `lista-compras-v1` → `v2`, `v3`…**
 - Todos os caminhos são relativos (`./`). Por isso o app funciona em `https://USUARIO.github.io/lista-compras/`.
 
@@ -78,7 +80,7 @@ git config --global user.email "USUARIO@users.noreply.github.com"
 
 ## Etapa 3 — Criar o repositório e enviar os arquivos
 
-Dentro desta pasta:
+Dentro desta pasta (se ainda existir uma pasta `worker/`, de uma versão antiga, apague-a antes: `Remove-Item -Recurse -Force worker`):
 
 ```powershell
 git init -b main
@@ -89,7 +91,7 @@ gh repo create lista-compras --public --source . --remote origin --push --descri
 
 - O repositório precisa ser **público**, porque o GitHub Pages gratuito só funciona assim. Explique ao Yuri que só o código fica público. A lista e os preços dele ficam no iPhone.
 - Se o nome `lista-compras` já existir na conta, pergunte outro nome.
-- Antes do commit, confira que nenhum arquivo traz segredo (`git status`). Este projeto não tem nenhum. **Nunca** faça commit de token do Cosmos.
+- Antes do commit, confira que nenhum arquivo traz segredo (`git status`). Este projeto não tem nenhum.
 
 ## Etapa 4 — Ativar o GitHub Pages
 
@@ -114,18 +116,6 @@ Os dois devem retornar 200. Entregue ao Yuri o endereço final e as instruções
 
 > Abra o endereço no **Safari** → **Compartilhar** → **Adicionar à Tela de Início**. Abra pelo ícone e, ao tocar em **Escanear**, permita a câmera.
 
-## Etapa 5 (opcional, só se o Yuri pedir) — Cosmos via Cloudflare Worker
-
-Este computador **não tem Node.js**, então o `npx`/`wrangler` não funciona. O caminho mais simples, sem instalar nada, é pelo painel da Cloudflare, conforme a "Parte B" do `LEIA-ME.md`. Guie o Yuri tela por tela:
-
-1. O token do Cosmos é obtido por ele em cosmos.bluesoft.com.br. **Ele cola o token direto no painel da Cloudflare, nunca no chat nem em arquivo do repositório.**
-2. Cloudflare (plano Free) → Workers & Pages → Create Worker → nome `cosmos-proxy` → Edit code → colar `worker/cosmos-worker.js` → Deploy.
-3. Settings → Variables and Secrets: `COSMOS_TOKEN` (Secret) e `ALLOWED_ORIGIN` = `https://USUARIO.github.io` (Text) → Deploy.
-4. Teste: `Invoke-WebRequest -UseBasicParsing "https://cosmos-proxy.SUBDOMINIO.workers.dev/?gtin=7891910000197" -Headers @{Origin="https://USUARIO.github.io"}` deve trazer um JSON com `name`.
-5. No app: ⚙︎ → colar o endereço do Worker → Testar.
-
-Se ele preferir pela linha de comando: `winget install OpenJS.NodeJS.LTS`, depois `npx wrangler login` e `npx wrangler deploy worker/cosmos-worker.js --name cosmos-proxy --compatibility-date 2026-12-01`. O segredo vai com `npx wrangler secret put COSMOS_TOKEN`, que pede o valor no terminal (o Yuri digita).
-
 ## Como publicar mudanças depois
 
 ```powershell
@@ -141,7 +131,6 @@ O Pages republica sozinho em 1 a 3 minutos. No iPhone, feche e abra o app duas v
 ## O que não fazer
 
 - Não pedir senha, token ou código 2FA no chat. A autenticação é sempre pelo navegador (`--web`) ou digitada pelo próprio Yuri no terminal.
-- Não colocar o token do Cosmos em nenhum arquivo do repositório.
 - Não usar serviço pago, domínio pago nem plano de teste.
 - Não adicionar framework, build ou npm ao app: ele é estático de propósito.
 - Não apagar nem renomear o repositório sem confirmação.

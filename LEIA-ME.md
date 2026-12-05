@@ -7,7 +7,6 @@ O que vem nesta pasta:
 | `index.html`, `app.js` | O app |
 | `zxing.min.js` | Leitor de código de barras (fica dentro do app, funciona sem internet) |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Transformam o site em app: ícone próprio, tela cheia, abre offline |
-| `worker/cosmos-worker.js` | Opcional: intermediário gratuito para consultar o Cosmos (base brasileira) |
 
 Tudo o que é seu (lista, preços, produtos escaneados) fica salvo **só no iPhone**. O repositório no GitHub guarda apenas o código do app.
 
@@ -21,8 +20,7 @@ Tudo o que é seu (lista, preços, produtos escaneados) fica salvo **só no iPho
    - Marque **Public**, porque o GitHub Pages gratuito exige repositório público.
    - Clique em **Create repository**.
 3. Na página do repositório vazio, clique em **uploading an existing file**.
-4. Arraste **todo o conteúdo desta pasta**: `index.html`, `app.js`, `zxing.min.js`, `manifest.webmanifest`, `sw.js`, a pasta `icons` e os demais arquivos. A pasta `worker` pode ir junto ou ficar de fora.
-   Clique em **Commit changes**.
+4. Arraste **todo o conteúdo desta pasta**: `index.html`, `app.js`, `zxing.min.js`, `manifest.webmanifest`, `sw.js`, a pasta `icons` e os demais arquivos. Clique em **Commit changes**.
 5. Vá em **Settings → Pages**.
    - Em *Source*, escolha **Deploy from a branch**.
    - Em *Branch*, escolha **main** e **/ (root)**, depois clique em **Save**.
@@ -37,24 +35,17 @@ Tudo o que é seu (lista, preços, produtos escaneados) fica salvo **só no iPho
 
 ---
 
-## Parte B (opcional): ligar o Cosmos, a base brasileira
+## De onde vêm os nomes dos produtos (tudo gratuito, sem cadastro)
 
-Sem esta parte, o app já consulta o **Open Food Facts** (gratuito e sem cadastro). Ele é forte em alimentos, mas não tem todos os produtos brasileiros, e quase nada de limpeza. O **Cosmos** cobre bem mais coisa do mercado brasileiro, mas exige um token. Esse token não pode ficar dentro do app, porque qualquer pessoa conseguiria copiá-lo. Por isso entra o Worker, que guarda o token em segredo.
+Quando você escaneia, o app procura nesta ordem:
 
-1. **Token do Cosmos**: crie uma conta em **cosmos.bluesoft.com.br** e copie o seu token na área da API. Confira lá o limite de consultas do plano gratuito.
-2. **Conta Cloudflare**: crie uma conta grátis em **dash.cloudflare.com**. O plano gratuito de Workers permite 100 mil requisições por dia, muito mais do que você vai usar.
-3. Vá em **Workers & Pages → Create → Create Worker** (modelo "Hello World").
-   Dê o nome `cosmos-proxy` e clique em **Deploy**.
-4. Clique em **Edit code**, apague tudo, cole o conteúdo de `worker/cosmos-worker.js` e clique em **Deploy**.
-5. No Worker, abra **Settings → Variables and Secrets → Add**:
-   - `COSMOS_TOKEN`: tipo **Secret**, com o seu token
-   - `ALLOWED_ORIGIN`: tipo **Text**, com `https://SEU-USUARIO.github.io` (sem a barra e sem `/lista-compras`)
+1. **Seu catálogo:** produtos que você já escaneou ou cadastrou.
+2. **Open Food Facts:** alimentos e bebidas.
+3. **Open Beauty Facts:** higiene e beleza.
+4. **Open Products Facts:** limpeza e outros produtos.
+5. **Open Pet Food Facts:** ração e itens de pet.
 
-   Clique em **Deploy** de novo.
-6. Copie o endereço do Worker (algo como `https://cosmos-proxy.SEU-NOME.workers.dev`).
-7. No app, toque em **⚙︎**, cole o endereço, toque em **Testar** e depois em **Fechar**.
-
-O Worker guarda cada código consultado por 30 dias. Assim, o mesmo produto não gasta consulta do Cosmos de novo.
+São bases colaborativas e abertas, sem chave e sem custo. Elas não têm todos os produtos brasileiros. Quando um produto não aparecer, digite o nome uma vez: ele fica no seu catálogo e passa a ser reconhecido sempre.
 
 ---
 
@@ -64,7 +55,7 @@ O Worker guarda cada código consultado por 30 dias. Assim, o mesmo produto não
 
 **No mercado:**
 1. Toque em **Escanear** e aponte para o código. A leitura é automática.
-2. O app busca o produto: primeiro no seu catálogo, depois no Cosmos, depois no Open Food Facts.
+2. O app busca o produto no seu catálogo e depois nas bases abertas.
 3. Ele mostra **"Qual item da lista é este?"**, com o item mais provável já destacado. Toque nele, ou em *É um item novo*.
 4. O nome é atualizado para o nome real do produto (ex.: "Arroz" vira "Arroz Branco Tipo 1 Camil 5 kg").
    Confira a quantidade e a unidade, digite o preço e toque em **Pôr no carrinho**.
@@ -72,9 +63,14 @@ O Worker guarda cada código consultado por 30 dias. Assim, o mesmo produto não
 
 Da próxima vez que você escanear o mesmo produto, o app já reconhece o nome, a unidade e o último preço.
 
+**Supermercados:** em **⚙︎ → Gerenciar supermercados**, toque em **📍 Buscar perto de mim**. Na primeira vez, permita a localização. Depois toque no mercado onde você está. Você também pode digitar o nome. Dá para salvar vários, e cada um tem um link **Mapa**. O mercado escolhido aparece em **🛒 Mercado**, embaixo do campo de adicionar, e já vem selecionado nos próximos itens. Para trocar, use esse campo ou o campo **Supermercado** na tela do item.
+
+**Comparar preços:** quando você compra de novo um item que já comprou antes, ele mostra ▲ (mais caro) ou ▼ (mais barato), com o preço anterior e onde foi. A tela do item mostra também a data da última compra. No fim da lista, o quadro **Comparado com a última compra** mostra quanto a compra mudou **por causa do preço** e **por causa da quantidade**.
+Para começar uma nova ida ao mercado com a mesma lista, use **Desmarcar todos**. Assim, a compra anterior fica guardada para comparar. Desmarcar um item sozinho é tratado como engano, e aquela compra é apagada do histórico.
+
 Se o produto não estiver em nenhum banco, digite o nome uma vez e ele fica no seu catálogo. Se a câmera não ler o código, digite o número embaixo do código de barras no campo do leitor.
 
-**Backup:** em **⚙︎ → Gerar backup**, o texto é copiado para guardar (no Notas, por exemplo). Para levar a lista a outro aparelho, cole o texto em **Restaurar**.
+**Backup:** em **⚙︎ → Gerar backup**, o texto é copiado para guardar (no Notas, por exemplo). Ele inclui a lista, os mercados e o histórico de preços. Para levar a lista a outro aparelho, cole o texto em **Restaurar**.
 
 ---
 
@@ -86,5 +82,5 @@ Se o produto não estiver em nenhum banco, digite o nome uma vez e ele fica no s
 
 ## Créditos
 
-- Dados de produtos: Open Food Facts (licença ODbL) e Cosmos/Bluesoft.
+- Dados de produtos: Open Food Facts, Open Beauty Facts, Open Products Facts e Open Pet Food Facts (licença ODbL).
 - Leitor de código de barras: ZXing (licença Apache 2.0; veja `LICENSE-zxing.txt`).

@@ -1,6 +1,6 @@
 // Guarda o app no aparelho para abrir sem internet.
 // Ao publicar uma versão nova, mude o número abaixo (v1 -> v2) para o iPhone baixar os arquivos novos.
-const CACHE = 'lista-compras-v1';
+const CACHE = 'lista-compras-v2';
 const FILES = ['./', 'index.html', 'app.js', 'zxing.min.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 

@@ -2,8 +2,9 @@
 // Ele guarda o seu token em segredo (variável COSMOS_TOKEN) e devolve só o nome do produto.
 //
 // Variáveis (Settings > Variables and Secrets no painel da Cloudflare):
-//   COSMOS_TOKEN   (Secret)  -> seu token do Cosmos
-//   ALLOWED_ORIGIN (Text)    -> endereço do seu app, ex.: https://seu-usuario.github.io
+//   COSMOS_TOKEN      (Secret) -> seu token do Cosmos (aparece em cosmos.bluesoft.com.br/api quando logado)
+//   COSMOS_USER_AGENT (Text)   -> o User-Agent que o Cosmos mostra logo abaixo do token
+//   ALLOWED_ORIGIN    (Text)   -> endereço do seu app, ex.: https://seu-usuario.github.io
 //
 // Uso: GET https://SEU-WORKER.workers.dev/?gtin=7891910000197
 
@@ -35,11 +36,13 @@ export default {
     const r = await fetch(`https://api.cosmos.bluesoft.com.br/gtins/${gtin}.json`, {
       headers: {
         'X-Cosmos-Token': env.COSMOS_TOKEN,
-        'User-Agent': 'Cosmos-API-Request',
+        'User-Agent': env.COSMOS_USER_AGENT || 'Cosmos-API-Request',
         'Content-Type': 'application/json',
       },
     });
     if (r.status === 404) return json({ name: '' }, 200, cors);
+    if (r.status === 429) return json({ error: 'limite de consultas do Cosmos atingido' }, 429, cors);
+    if (r.status === 401 || r.status === 403) return json({ error: 'token ou User-Agent do Cosmos recusado' }, 502, cors);
     if (!r.ok) return json({ error: 'cosmos ' + r.status }, 502, cors);
 
     const p = await r.json();

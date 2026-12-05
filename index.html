@@ -111,6 +111,26 @@ main{padding:8px 0 140px}
 .pick .best{background:color-mix(in srgb,var(--green) 12%,transparent)}
 .pick small{color:var(--mute);white-space:nowrap}
 .hint{font-size:14px;color:var(--mute);margin:8px 0 0}
+.mkrow{display:flex;align-items:center;gap:8px;margin-top:8px}
+.mkrow label{flex:none;font-size:14px;color:var(--mute)}
+.mkrow select{flex:1;height:40px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);padding:0 10px;font-size:16px}
+.cmp{display:block;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.up{color:var(--red2)}.down{color:var(--green)}.eq{color:var(--mute)}
+.prev{display:block;font-size:14px;margin-top:4px}
+.sum{margin-top:22px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.sum h2{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 6px}
+.sl{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:15px}
+.sl b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.sl.tot2{border-top:1px solid var(--line);margin-top:4px;padding-top:8px;font-size:17px}
+.mkl li{display:flex;align-items:center}
+.mkl li.best{background:color-mix(in srgb,var(--green) 12%,transparent)}
+.mkl li>button{flex:1;padding-right:4px}
+.mkl .on{display:block;color:var(--green);font-weight:600;font-size:12px}
+.pick .ad{-webkit-line-clamp:2;line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.mkl .none{padding:14px;color:var(--mute)}
+.pick .ad{display:block;font-size:13px;color:var(--mute);white-space:normal}
+.mini{flex:none;border:0;background:none;color:var(--red2);font-size:14px;padding:0 8px;min-height:52px;display:flex;align-items:center;text-decoration:none}
+.mini.warn{color:var(--mute)}
 .toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(16px);opacity:0;visibility:hidden;z-index:60;background:#1b1a19;color:#fff;border-radius:12px;padding:8px 8px 8px 16px;display:flex;align-items:center;gap:12px;max-width:calc(100% - 32px);transition:transform .2s ease,opacity .2s ease,visibility .2s}
 .toast.on{transform:translateX(-50%) translateY(0);opacity:1;visibility:visible}
 .toast button{border:0;background:none;color:#ff9b8f;font-weight:600;min-height:40px;padding:0 10px}
@@ -135,12 +155,14 @@ main{padding:8px 0 140px}
       <input id="name" placeholder="Adicionar (ex.: 2 kg arroz, 6 ovos)" aria-label="Item" enterkeyhint="done">
       <button class="plus" aria-label="Adicionar">+</button>
     </form>
+    <div class="mkrow"><label for="mk">🛒 Mercado</label><select id="mk"></select></div>
     <div class="chips" id="chips" aria-label="Itens que você costuma comprar"></div>
   </div>
 </section>
 
 <main class="wrap">
   <div id="list"></div>
+  <section class="sum" id="sum" hidden aria-live="polite"></section>
   <div class="foot" id="foot" hidden>
     <button class="btn warn" id="clearDone">Remover itens pegos</button>
     <button class="btn" id="uncheck">Desmarcar todos</button>
@@ -185,6 +207,7 @@ main{padding:8px 0 140px}
       <div><label for="ep" id="epl">Preço por unidade (R$)</label><input id="ep" inputmode="decimal" placeholder="0,00"></div>
       <div><label for="ec">Corredor</label><select id="ec"></select></div>
     </div>
+    <label for="em">Supermercado</label><select id="em"></select>
     <div class="calc" id="calc"></div>
     <div class="row">
       <button type="button" class="btn warn" id="del">Excluir</button>
@@ -198,16 +221,30 @@ main{padding:8px 0 140px}
 <div class="sheet" id="setSheet" role="dialog" aria-modal="true" aria-labelledby="sh">
   <form class="panel" id="sf">
     <h3 id="sh">Configurações</h3>
-    <label for="cosmos">Endereço do seu Worker do Cosmos (opcional)</label>
-    <input id="cosmos" type="url" placeholder="https://cosmos-proxy.SEU-NOME.workers.dev" autocomplete="off">
-    <p class="hint">Sem ele, o app consulta só o Open Food Facts e o seu próprio catálogo. Veja o LEIA-ME.</p>
-    <div class="row"><button type="button" class="btn" id="testCosmos">Testar</button></div>
+    <label for="mkOpen">Supermercados</label>
+    <div class="row" style="margin-top:0;align-items:center"><button type="button" class="btn" id="mkOpen" style="flex:none">Gerenciar supermercados</button><span class="hint" id="mkCount" style="margin:0"></span></div>
     <label for="backup">Backup (copie para guardar, ou cole um backup e toque em Restaurar)</label>
     <textarea id="backup" spellcheck="false"></textarea>
     <div class="row"><button type="button" class="btn" id="doBackup">Gerar backup</button><button type="button" class="btn warn" id="doRestore">Restaurar</button></div>
-    <p class="hint">Dados de produtos: Open Food Facts (licença ODbL) e Cosmos/Bluesoft.</p>
+    <p class="hint">Dados de produtos: Open Food Facts, Open Beauty Facts, Open Products Facts e Open Pet Food Facts (licença ODbL).</p>
     <div class="row"><button class="btn pri">Fechar</button></div>
   </form>
+</div>
+
+<!-- Supermercados -->
+<div class="sheet" id="mkSheet" role="dialog" aria-modal="true" aria-labelledby="mh">
+  <div class="panel">
+    <h3 id="mh">Supermercados</h3>
+    <p class="hint">O mercado em uso fica selecionado para os próximos itens. Toque em outro para trocar.</p>
+    <ul class="pick mkl" id="mkList"></ul>
+    <div class="row"><button type="button" class="btn pri" id="mkNearBtn">📍 Buscar perto de mim</button></div>
+    <p class="hint" id="mkMsg" aria-live="polite"></p>
+    <ul class="pick" id="mkNear"></ul>
+    <label for="mkName">Ou digite o nome do mercado</label>
+    <div class="g2" style="grid-template-columns:minmax(0,1fr) auto"><input id="mkName" placeholder="Ex.: Atacadão Centro" autocomplete="off" enterkeyhint="done"><button type="button" class="btn" id="mkAdd">Salvar</button></div>
+    <p class="hint">A busca usa sua localização só na hora, para consultar o mapa gratuito OpenStreetMap. Seus mercados ficam salvos só no iPhone.</p>
+    <div class="row"><button type="button" class="btn" id="mkDone">Fechar</button></div>
+  </div>
 </div>
 
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="undo">Desfazer</button></div>
